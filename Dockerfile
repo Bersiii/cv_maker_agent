@@ -1,16 +1,20 @@
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm
 
 WORKDIR /app
 
-# Install system dependencies for PDF generation (Puppeteer)
+# Install system dependencies for PDF generation (LaTeX + Puppeteer support)
+# We use bookworm to ensure stable package names
 RUN apt-get update && apt-get install -y \
     wget \
     gnupg \
     ca-certificates \
-    libgconf-2-4 \
+    texlive-latex-base \
+    texlive-fonts-recommended \
+    texlive-fonts-extra \
+    texlive-latex-extra \
     libatk1.0-0 \
     libatk-bridge2.0-0 \
-    libgdk-pixbuf2.0-0 \
+    libgdk-pixbuf-2.0-0 \
     libgtk-3-0 \
     libgbm-dev \
     libnss3 \

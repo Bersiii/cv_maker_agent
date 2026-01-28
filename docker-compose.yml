@@ -12,9 +12,17 @@ services:
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     ports:
       - "8001:8001"
-    depends_on:
-      - redis
-      - rabbitmq
+    # depends_on:
+    #   - redis
+    #   - rabbitmq
+    networks:
+      - ethioplance_network
+
+  redis:
+    image: redis:alpine
+    container_name: agent_redis
+    ports:
+      - "6380:6379" # Avoid conflict with main backend redis
     networks:
       - ethioplance_network
 

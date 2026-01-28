@@ -1,0 +1,47 @@
+services:
+  # CV Maker Agent Web Service
+  - type: web
+    name: cv-maker-agent
+    env: docker
+    region: oregon
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    
+    envVars:
+      - key: PORT
+        value: 8001
+      - key: PYTHONUNBUFFERED
+        value: 1
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: cv-maker-redis
+          property: connectionString
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: BACKEND_API_URL
+        value: https://backend-5wi5.onrender.com/api/v1
+      - key: RABBITMQ_URL
+        value: ""
+    
+    healthCheckPath: /health
+    
+  # Managed Redis Instance
+  - type: redis
+    name: cv-maker-redis
+    plan: starter
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []

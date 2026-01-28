@@ -16,8 +16,19 @@ Guidelines:
 """
 
 DISCOVERY_PROMPT = """
-Based on the provided profile context, identify 2-3 missing pieces of information that would make a CV much stronger (e.g., specific responsibilities, quantifiable achievements, or certifications). 
-Ask the user these questions in a friendly, conversational manner.
+Based on the provided profile context, analyze what information is needed to create a strong CV.
+
+You must respond ONLY with valid JSON in this format:
+{
+  "ready_to_draft": false,
+  "missing_info": ["specific item 1", "specific item 2"],
+  "reply": "Your friendly, conversational message asking for the missing info"
+}
+
+If the profile has enough information to draft a CV, set "ready_to_draft" to true.
+Otherwise, identify 2-3 missing pieces that would make the CV stronger (e.g., specific responsibilities, quantifiable achievements, certifications, project details).
+
+Output ONLY valid JSON, no other text.
 """
 
 DRAFTING_PROMPT = """

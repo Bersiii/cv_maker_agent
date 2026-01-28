@@ -111,3 +111,56 @@ async def chat(session_id: str, request: ChatRequest):
         current_config=final_state.get("current_config"),
         current_draft=final_state.get("current_draft")
     )
+
+@router.post("/{session_id}/export")
+async def export_cv_pdf(session_id: str):
+    """Export CV as PDF. Only works for 'cv' session type."""
+    from fastapi.responses import Response
+    from src.services.pdf_service import pdf_service
+    import json
+    
+    # 1. Load session
+    session_data = session_manager.get_session(session_id)
+    if not session_data:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    # 2. Check session type
+    if session_data.get("session_type") != "cv":
+        raise HTTPException(
+            status_code=400, 
+            detail="Export only available for CV sessions, not Portfolio"
+        )
+    
+    # 3. Check if draft exists
+    current_draft = session_data.get("current_draft")
+    if not current_draft:
+        raise HTTPException(
+            status_code=400,
+            detail="No CV draft available. Please complete the conversation first."
+        )
+    
+    # 4. Parse JSON (if stored as string)
+    if isinstance(current_draft, str):
+        try:
+            cv_data = json.loads(current_draft)
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=500, detail="Invalid CV data format")
+    else:
+        cv_data = current_draft
+    
+    # 5. Generate PDF
+    try:
+        pdf_bytes = pdf_service.generate_pdf_bytes(cv_data)
+    except subprocess.CalledProcessError as e:
+        raise HTTPException(status_code=500, detail=f"LaTeX compilation failed: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
+    
+    # 6. Return PDF as binary response
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename=cv_{session_id[:8]}.pdf"
+        }
+    )

@@ -93,5 +93,42 @@ class PDFService:
             shutil.copy(pdf_path, final_path)
             
             return final_path
+    
+    def generate_pdf_bytes(self, cv_data: dict) -> bytes:
+        """
+        Render the LaTeX template and compile it to PDF.
+        Returns the PDF as bytes for API response.
+        """
+        # 1. Sanitize Input
+        safe_data = self.sanitize_data(cv_data)
+        
+        # 2. Render Template
+        template = self.jinja_env.get_template('jakes_resume.tex.j2')
+        rendered_tex = template.render(**safe_data)
+        
+        # 3. Compile
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tex_path = os.path.join(temp_dir, "resume.tex")
+            
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write(rendered_tex)
+            
+            # Run pdflatex twice for cross-references
+            for _ in range(2):
+                subprocess.run(
+                    ["pdflatex", "-interaction=nonstopmode", "resume.tex"],
+                    cwd=temp_dir,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    check=True
+                )
+            
+            pdf_path = os.path.join(temp_dir, "resume.pdf")
+            
+            # Read PDF as bytes
+            with open(pdf_path, "rb") as f:
+                pdf_bytes = f.read()
+            
+            return pdf_bytes
 
 pdf_service = PDFService()

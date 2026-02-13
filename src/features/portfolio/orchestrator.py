@@ -1,7 +1,7 @@
 from typing import TypedDict, List, Dict, Any, Annotated, Optional
 from langgraph.graph import StateGraph, END
 from src.services.llm_service import llm_service
-from src.features.portfolio.prompts import SYSTEM_PROMPT, DISCOVERY_PROMPT, DRAFTING_PROMPT
+from src.features.portfolio.prompts import SYSTEM_PROMPT, DISCOVERY_PROMPT, DRAFTING_PROMPT, PORTFOLIO_EVALUATOR_PROMPT
 import json
 
 class PortfolioState(TypedDict):
@@ -62,7 +62,8 @@ class PortfolioAgent:
         """
         
         response_text = await llm_service.chat_completion(
-            messages=[{"role": "system", "content": decision_prompt}] + messages
+            messages=[{"role": "system", "content": decision_prompt}] + messages,
+            json_mode=True
         )
         
         try:
@@ -101,69 +102,120 @@ class PortfolioAgent:
             return "draft"
         return "continue"
 
+    def _clean_json(self, text: str) -> str:
+        """Strip markdown fences from LLM JSON output."""
+        if "```json" in text:
+            text = text.split("```json")[1].split("```")[0]
+        elif "```" in text:
+            text = text.split("```")[1].split("```")[0]
+        return text.strip()
+
     async def drafting_node(self, state: PortfolioState):
-        """Generate the JSON config."""
+        """Generate the JSON config with bounded self-refinement (Evaluator-Optimizer)."""
         context = state["profile_context"]
         messages = state["messages"]
-        
-        # Use LLM to generate JSON
-        prompt = f"""{DRAFTING_PROMPT}
 
-        Instructions:
-        - Detect Category: 'developer', 'designer', 'marketer', or 'general'.
-        - Theme: Match user preference or default to 'modern'.
-        - OUTPUT VALID JSON ONLY matching the schema.
-        
-        Context: {json.dumps(context, default=str)}
-        Conversation History: {json.dumps(messages[-4:], default=str)}
-        """
-        
-        response = await llm_service.chat_completion(
-             messages=[{"role": "system", "content": SYSTEM_PROMPT}] + [{"role": "user", "content": prompt}]
-        )
-        
-        try:
-            # Clean JSON from response
-            json_str = response
-            if "```json" in json_str:
-                json_str = json_str.split("```json")[1].split("```")[0]
-            elif "```" in json_str:
-                 json_str = json_str.split("```")[1].split("```")[0]
-            
-            data = json.loads(json_str.strip())
-            
-            # Handle if LLM wraps in 'PortfolioConfig' or similar key
-            if isinstance(data, dict):
-                if "PortfolioConfig" in data:
-                    data = data["PortfolioConfig"]
-                elif len(data) == 1 and isinstance(list(data.values())[0], dict):
-                    # Auto-unwrap if there is only one top-level key that is a dict
-                    data = list(data.values())[0]
-            
-            # Ensure tech_stack exists for all projects (common LLM omission)
-            if "projects" in data and isinstance(data["projects"], list):
-                for project in data["projects"]:
-                    if "tech_stack" not in project:
-                        project["tech_stack"] = ["Technology"]
-            
-            # Validate against Pydantic Schema
-            from src.api.schemas.portfolio import PortfolioConfig
-            validated_config = PortfolioConfig(**data)
-            config = validated_config.model_dump()
-            
-            return {
-                "current_config": config, 
-                "status": "refinement",
-                "messages": state["messages"] + [{"role": "assistant", "content": f"I've drafted your portfolio with the **{config.get('theme')}** theme. How does it look?"}]
-            }
-        except Exception as e:
-             # Fallback if AI fails schema validation
-             print(f"❌ Drafting Schema Validation Failed: {e}")
-             print(f"   Raw Response Truncated: {response[:200]}...")
-             return {
-                 "status": "discovery", 
-                 "messages": state["messages"] + [{"role": "assistant", "content": "I tried to generate your portfolio but the structure was slightly off. Let's try refining the details a bit more?"}]
-             }
+        MAX_ITERATIONS = 3
+        QUALITY_THRESHOLD = 8
+
+        current_config = None
+        critique_context = ""
+
+        for attempt in range(1, MAX_ITERATIONS + 1):
+            # ── STEP 1: GENERATE (or REFINE) ──
+            if attempt == 1:
+                prompt = f"""{DRAFTING_PROMPT}
+
+Instructions:
+- Detect Category: 'developer', 'designer', 'marketer', or 'general'.
+- Theme: Match user preference or default to 'modern'.
+- OUTPUT VALID JSON ONLY matching the schema.
+
+Context: {json.dumps(context, default=str)}
+Conversation History: {json.dumps(messages[-4:], default=str)}
+"""
+            else:
+                prompt = f"""{DRAFTING_PROMPT}
+
+--- EVALUATOR FEEDBACK (apply these improvements) ---
+{critique_context}
+--- END FEEDBACK ---
+
+Previous config (improve upon this):
+{json.dumps(current_config, indent=2)}
+
+Context: {json.dumps(context, default=str)}
+
+Generate an IMPROVED version addressing ALL the feedback above. Output VALID JSON ONLY."""
+
+            response = await llm_service.chat_completion(
+                messages=[{"role": "system", "content": SYSTEM_PROMPT}] + [{"role": "user", "content": prompt}],
+                json_mode=True
+            )
+
+            try:
+                data = json.loads(self._clean_json(response))
+
+                # Unwrap if LLM wraps in 'PortfolioConfig' key
+                if isinstance(data, dict):
+                    if "PortfolioConfig" in data:
+                        data = data["PortfolioConfig"]
+                    elif len(data) == 1 and isinstance(list(data.values())[0], dict):
+                        data = list(data.values())[0]
+
+                # Ensure tech_stack exists for all projects
+                if "projects" in data and isinstance(data["projects"], list):
+                    for project in data["projects"]:
+                        if "tech_stack" not in project:
+                            project["tech_stack"] = ["Technology"]
+
+                # Validate against Pydantic Schema
+                from src.api.schemas.portfolio import PortfolioConfig
+                validated_config = PortfolioConfig(**data)
+                current_config = validated_config.model_dump()
+                print(f"✅ [GENERATE] Portfolio config produced (iteration {attempt}/{MAX_ITERATIONS})")
+
+            except Exception as e:
+                print(f"❌ [GENERATE] Portfolio JSON/schema error (iteration {attempt}): {e}")
+                if current_config is None:
+                    return {
+                        "status": "discovery",
+                        "messages": state["messages"] + [{"role": "assistant", "content": "I tried to generate your portfolio but the structure was slightly off. Let's try refining the details a bit more?"}]
+                    }
+                break  # Use whatever config we have
+
+            # ── STEP 2: EVALUATE ──
+            eval_response = await llm_service.chat_completion(
+                messages=[{"role": "user", "content": PORTFOLIO_EVALUATOR_PROMPT.format(draft=json.dumps(current_config, indent=2))}],
+                json_mode=True
+            )
+
+            try:
+                evaluation = json.loads(self._clean_json(eval_response))
+                score = evaluation.get("overall_score", 10)
+                issues = evaluation.get("issues", [])
+                suggestions = evaluation.get("suggestions", [])
+                print(f"🔍 [EVALUATE] Score: {score}/10 | Issues: {len(issues)} | Iteration {attempt}/{MAX_ITERATIONS}")
+
+                if score >= QUALITY_THRESHOLD:
+                    print(f"🏆 [EVALUATE] Quality threshold met ({score} >= {QUALITY_THRESHOLD}). Finalizing.")
+                    break
+
+                if attempt < MAX_ITERATIONS:
+                    critique_context = f"Score: {score}/10\nIssues: {chr(10).join('- ' + i for i in issues)}\nSuggestions: {chr(10).join('- ' + s for s in suggestions)}"
+                    print(f"🔄 [REFINE] Feeding critique back for iteration {attempt + 1}...")
+                else:
+                    print(f"⏹️ [EVALUATE] Max iterations reached. Using current config (score: {score}).")
+
+            except Exception as e:
+                print(f"⚠️ [EVALUATE] Could not parse evaluation: {e}. Using current config.")
+                break
+
+        return {
+            "current_config": current_config,
+            "status": "refinement",
+            "messages": state["messages"] + [{"role": "assistant", "content": f"I've generated and refined your portfolio with the **{current_config.get('theme', 'modern')}** theme. How does it look?"}]
+        }
 
     async def refinement_node(self, state: PortfolioState):
         # Apply feedback to JSON

@@ -90,3 +90,28 @@ Current draft: {current_draft}
 
 Return the updated JSON CV matching the required structure.
 """
+
+CV_EVALUATOR_PROMPT = """You are a senior CV reviewer and career coach. Evaluate the following CV JSON draft and provide a quality score with actionable feedback.
+
+CV Draft:
+{draft}
+
+Score the CV on these 4 criteria (each 1-10):
+1. **Completeness**: Are all sections filled with real data? No placeholders like "Company Name" or "Your Title"?
+2. **Impact Language**: Does it use strong action verbs and quantified achievements (e.g., "Reduced latency by 40%")?
+3. **Structure**: Is the JSON well-formed? Are dates consistent? Is education/experience properly ordered?
+4. **Relevance**: Are skills and experience tailored for a professional freelancer profile?
+
+Output ONLY valid JSON:
+{{
+    "overall_score": <average of 4 scores, integer 1-10>,
+    "scores": {{
+        "completeness": <1-10>,
+        "impact_language": <1-10>,
+        "structure": <1-10>,
+        "relevance": <1-10>
+    }},
+    "issues": ["specific issue 1", "specific issue 2"],
+    "suggestions": ["concrete improvement 1", "concrete improvement 2"]
+}}
+"""

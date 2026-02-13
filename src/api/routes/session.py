@@ -118,6 +118,7 @@ async def export_cv_pdf(session_id: str):
     from fastapi.responses import Response
     from src.services.pdf_service import pdf_service
     import json
+    import subprocess
     
     # 1. Load session
     session_data = session_manager.get_session(session_id)
@@ -152,8 +153,13 @@ async def export_cv_pdf(session_id: str):
     try:
         pdf_bytes = pdf_service.generate_pdf_bytes(cv_data)
     except subprocess.CalledProcessError as e:
+        print(f"❌ LaTeX compilation failed: {e}")
+        print(f"   stdout: {e.stdout}")
+        print(f"   stderr: {e.stderr}")
         raise HTTPException(status_code=500, detail=f"LaTeX compilation failed: {str(e)}")
     except Exception as e:
+        print(f"❌ PDF generation failed: {type(e).__name__}: {e}")
+        import traceback; traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
     
     # 6. Return PDF as binary response

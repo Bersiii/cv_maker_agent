@@ -28,21 +28,27 @@ class PDFService:
         """Sanitize text to prevent LaTeX injection and syntax errors."""
         if not isinstance(text, str):
             return str(text)
-            
-        params = {
-            '&': r'\&',
-            '%': r'\%',
-            '$': r'\$',
-            '#': r'\#',
-            '_': r'\_',
-            '{': r'\{',
-            '}': r'\}',
-            '~': r'\textasciitilde{}',
-            '^': r'\textasciicircum{}',
-            '\\': r'\textbackslash{}',
-        }
-        for k, v in params.items():
-            text = text.replace(k, v)
+        
+        # Use placeholders for chars that produce commands containing {}
+        # to prevent double-escaping when we later escape { and }
+        text = text.replace('\\', '\x00BACKSLASH\x00')
+        text = text.replace('~', '\x00TILDE\x00')
+        text = text.replace('^', '\x00CARET\x00')
+        
+        # Escape remaining special chars
+        text = text.replace('&', r'\&')
+        text = text.replace('%', r'\%')
+        text = text.replace('$', r'\$')
+        text = text.replace('#', r'\#')
+        text = text.replace('_', r'\_')
+        text = text.replace('{', r'\{')
+        text = text.replace('}', r'\}')
+        
+        # Replace placeholders with final LaTeX commands
+        text = text.replace('\x00BACKSLASH\x00', r'\textbackslash{}')
+        text = text.replace('\x00TILDE\x00', r'\textasciitilde{}')
+        text = text.replace('\x00CARET\x00', r'\textasciicircum{}')
+        
         return text
 
     def sanitize_data(self, data: dict) -> dict:
@@ -80,10 +86,10 @@ class PDFService:
             
             # Run pdflatex twice for cross-references
             for _ in range(2):
-                subprocess.run(
+                result = subprocess.run(
                     ["pdflatex", "-interaction=nonstopmode", "resume.tex"],
                     cwd=temp_dir,
-                    stdout=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     check=True
                 )
@@ -115,10 +121,10 @@ class PDFService:
             
             # Run pdflatex twice for cross-references
             for _ in range(2):
-                subprocess.run(
+                result = subprocess.run(
                     ["pdflatex", "-interaction=nonstopmode", "resume.tex"],
                     cwd=temp_dir,
-                    stdout=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     check=True
                 )

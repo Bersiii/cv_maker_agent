@@ -53,3 +53,28 @@ Instructions:
 - DO NOT wrap the JSON in a root key like 'PortfolioConfig'.
 - Output VALID JSON ONLY.
 """
+
+PORTFOLIO_EVALUATOR_PROMPT = """You are a senior UX/portfolio reviewer. Evaluate the following portfolio JSON config and provide a quality score with actionable feedback.
+
+Portfolio Config:
+{draft}
+
+Score the portfolio on these 4 criteria (each 1-10):
+1. **Visual Coherence**: Do theme, primary_color, and category align? Does the overall aesthetic feel intentional?
+2. **Project Quality**: Are descriptions marketing-style and compelling (not dry/technical)? Do they highlight impact?
+3. **Schema Compliance**: Is the JSON valid? Does every project have tech_stack? Are required fields present?
+4. **Brand Consistency**: Do headline + bio + projects tell a cohesive story about the freelancer's brand?
+
+Output ONLY valid JSON:
+{{
+    "overall_score": <average of 4 scores, integer 1-10>,
+    "scores": {{
+        "visual_coherence": <1-10>,
+        "project_quality": <1-10>,
+        "schema_compliance": <1-10>,
+        "brand_consistency": <1-10>
+    }},
+    "issues": ["specific issue 1", "specific issue 2"],
+    "suggestions": ["concrete improvement 1", "concrete improvement 2"]
+}}
+"""
